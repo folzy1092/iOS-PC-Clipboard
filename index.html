@@ -549,8 +549,43 @@
 <script>
   const socket = io();
   let lastUpdated   = 0;
-  let lastPcImgHash    = null;
-  let lastPhoneImgHash = null;
+  const updatePcImage    = createImagePreview('/get-image', 'pcImg', 'pcImgSection', 'pcImgDownload');
+  const updatePhoneImage = createImagePreview('/get-phone-image', 'phoneImg', 'phoneImgSection');
+
+  function createImagePreview(url, imgId, sectionId, linkId) {
+    let desired = null, loaded = false, loading = false, version = 0;
+    return function update(hasImage, hash) {
+      const key = hasImage ? (hash || '') : null;
+      const section = document.getElementById(sectionId);
+      const img = document.getElementById(imgId);
+      const download = linkId ? document.getElementById(linkId) : null;
+
+      if (key !== desired) {
+        desired = key;
+        version++;
+        loaded = loading = false;
+        section.style.display = 'none';
+        img.removeAttribute('src');
+        if (download) download.removeAttribute('href');
+      }
+      if (key === null || loaded || loading) return;
+
+      loading = true;
+      const request = ++version;
+      return fetch(url)
+        .then((r) => r.ok ? r.json() : null)
+        .then((result) => {
+          if (request !== version || !result || !result.image) return;
+          const src = 'data:image/png;base64,' + result.image;
+          img.src = src;
+          if (download) download.href = src;
+          section.style.display = 'block';
+          loaded = true;
+        })
+        .catch(() => { /* На следующем обновлении состояния повторим загрузку. */ })
+        .finally(() => { if (request === version) loading = false; });
+    };
+  }
 
   function escapeHtml(str) {
     return String(str)
@@ -588,39 +623,8 @@
     updateHistory(d.history || []);
     if (d.requests) updateRequests(d.requests);
 
-    if (d.has_phone_image) {
-      const hash = d.last_phone_img_hash || null;
-      if (hash !== lastPhoneImgHash) {
-        lastPhoneImgHash = hash;
-        fetch('/get-phone-image').then(r => r.json()).then(r => {
-          if (r.image) {
-            document.getElementById('phoneImg').src = 'data:image/png;base64,' + r.image;
-            document.getElementById('phoneImgSection').style.display = 'block';
-          }
-        });
-      }
-    } else {
-      lastPhoneImgHash = null;
-      document.getElementById('phoneImgSection').style.display = 'none';
-    }
-
-    if (d.has_pc_image) {
-      const hash = d.last_img_hash || null;
-      if (hash !== lastPcImgHash) {
-        lastPcImgHash = hash;
-        fetch('/get-image').then(r => r.json()).then(r => {
-          if (r.image) {
-            const src = 'data:image/png;base64,' + r.image;
-            document.getElementById('pcImg').src = src;
-            document.getElementById('pcImgDownload').href = src;
-            document.getElementById('pcImgSection').style.display = 'block';
-          }
-        });
-      }
-    } else {
-      lastPcImgHash = null;
-      document.getElementById('pcImgSection').style.display = 'none';
-    }
+    updatePhoneImage(d.has_phone_image, d.last_phone_img_hash);
+    updatePcImage(d.has_pc_image, d.last_img_hash);
 
     if (d.updated_at !== lastUpdated && lastUpdated !== 0) {
       const ev = d.last_event || '';
